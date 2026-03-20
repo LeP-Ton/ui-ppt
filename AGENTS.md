@@ -31,3 +31,10 @@
 ### 2026-03-13 17:12 标题文案收敛认知
 - 对单页标题优化时，优先体现“结构关系”（先拆解、再协同）而非泛泛描述。
 - 第 03 页标题已调整为更能概括本页四类思维模式与 Prompt 池组织方式的表达。
+
+### 2026-03-20 15:12 Markdown 编辑与适配层认知
+- 已引入 `Deck JSON` 作为运行时真源：页面渲染不再直接依赖静态 `article.slide`，统一由数据模型重建 DOM。
+- 已新增 `src/deck-model.js`：负责从初始 DOM 提取数据、规范化结构、基于模型重渲染页面。
+- 已新增 `src/markdown-adapter.js`：负责 Markdown 与 Deck JSON 的双向转换，支持 `---` 分页、`##` 页面标题、`> tag:` 与 `> note:` 元信息。
+- 已新增编辑工作流：顶部按钮支持“编辑 Markdown / 导入 Markdown / 导出 Markdown”，并提供 `M` 快捷键打开编辑器。
+- 本地状态策略调整：Deck 模型会写入 `localStorage(ai-ppt.deck-model.v1)`，刷新后可恢复最近一次编辑内容。

@@ -6,9 +6,10 @@
 
 - 零依赖：直接通过静态服务器即可运行
 - 演示体验：键盘翻页、目录跳转、进度条、全屏、自动播放
+- 内容工作流：内置 Markdown 编辑器，支持导入 `.md` 与导出 `.md`
 - 标题动效：每页标题接入 `poem-text-animator` 逐字动画预设
 - 分享辅助：支持演讲备注（Speaker Notes，演讲者备注）
-- 可扩展：每页为独立 `article.slide`，方便快速增删内容
+- 数据中台：统一以 `Deck JSON` 为渲染真源，Markdown 仅作为导入导出适配层
 - 移动端友好：支持触控左右滑动切页
 
 ## 快速开始
@@ -32,6 +33,7 @@ http://localhost:8080
 - `Home` / `End`：跳转到第一页 / 最后一页
 - `P`：切换自动播放
 - `N`：切换演讲备注面板
+- `M`：打开 Markdown 编辑器
 - `F`：切换全屏演示
 
 ## 目录结构
@@ -40,7 +42,9 @@ http://localhost:8080
 .
 ├── index.html        # PPT 主页面与内容
 ├── src
-│   ├── main.js       # 翻页逻辑、快捷键、自动播放、备注、标题动画触发
+│   ├── main.js       # 交互入口（翻页、编辑器、导入导出、快捷键）
+│   ├── deck-model.js # Deck JSON 提取/规范化/渲染
+│   ├── markdown-adapter.js # Markdown <-> Deck JSON 适配
 │   ├── styles.css    # 视觉主题、布局、响应式样式
 │   └── libs
 │       └── poem-text-animator
@@ -59,10 +63,10 @@ http://localhost:8080
 
 ## 如何改成你的分享内容
 
-1. 编辑 `index.html` 中每个 `article.slide` 的标题和正文。
-2. 修改 `data-title` 可更新左侧目录标题。
-3. 修改 `data-note` 可更新演讲备注内容。
-4. 如需增加页面，复制一个 `article.slide` 并修改内容即可。
+1. 点击“编辑 Markdown”或按 `M`，在弹窗中直接修改内容后“应用并渲染”。
+2. 点击“导入 Markdown”可直接导入 `.md` 文件。
+3. 点击“导出 Markdown”可将当前 Deck 导出为可版本管理的 `.md` 文件。
+4. Markdown 约定：使用 `---` 分页，使用 `##` 表示页标题，支持 `> note:` 与 `> tag:` 元信息。
 
 ## 下一步建议
 

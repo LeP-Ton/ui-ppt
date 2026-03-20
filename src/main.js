@@ -1,15 +1,36 @@
 import { ANIMATION_PRESETS, splitTextToSpans } from "./libs/poem-text-animator/index.js";
+import { extractDeckModelFromDom, renderDeckModel } from "./deck-model.js";
+import { deckToMarkdown, markdownToDeck } from "./markdown-adapter.js";
 
-const slideNodes = Array.from(document.querySelectorAll(".slide"));
 const outlineList = document.querySelector("#outlineList");
 const statusText = document.querySelector("#statusText");
 const progressBar = document.querySelector("#progressBar");
 const notePanel = document.querySelector("#notePanel");
 const noteContent = document.querySelector("#noteContent");
+const slidesStage = document.querySelector("#slidesStage");
+const deckKicker = document.querySelector(".deck-kicker");
+const deckTitle = document.querySelector(".deck-meta h1");
+
 const autoplayBtn = document.querySelector("#autoplayBtn");
 const prevBtn = document.querySelector("#prevBtn");
 const nextBtn = document.querySelector("#nextBtn");
 const fullscreenBtn = document.querySelector("#fullscreenBtn");
+const editorBtn = document.querySelector("#editorBtn");
+const importBtn = document.querySelector("#importBtn");
+const exportBtn = document.querySelector("#exportBtn");
+
+const importInput = document.querySelector("#importInput");
+const mdBackdrop = document.querySelector("#mdBackdrop");
+const mdPanel = document.querySelector("#mdPanel");
+const mdTextarea = document.querySelector("#mdTextarea");
+const mdApplyBtn = document.querySelector("#mdApplyBtn");
+const mdCloseBtn = document.querySelector("#mdCloseBtn");
+const mdHint = document.querySelector("#mdHint");
+
+const LOCAL_DECK_STORAGE_KEY = "ai-ppt.deck-model.v1";
+const TITLE_CHAR_DELAY = 0.03;
+
+let slideNodes = [];
 
 const state = {
   currentIndex: 0,
@@ -18,50 +39,16 @@ const state = {
   autoplayTimer: null,
   noteVisible: false,
   touchStartX: 0,
+  deckModel: null,
+  isEditorOpen: false,
 };
 
-const TITLE_CHAR_DELAY = 0.03;
+function syncSlideNodes() {
+  slideNodes = Array.from(slidesStage.querySelectorAll(".slide"));
 
-if (!slideNodes.length) {
-  throw new Error("未找到任何幻灯片节点，请检查 .slide 元素是否存在。");
-}
-
-/**
- * 根据 slide 元数据生成目录按钮，便于演讲时快速跳转。
- */
-function buildOutline() {
-  const fragment = document.createDocumentFragment();
-
-  slideNodes.forEach((slide, index) => {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-
-    button.type = "button";
-    button.textContent = slide.dataset.title || `第 ${index + 1} 页`;
-    button.addEventListener("click", () => goTo(index));
-
-    item.append(button);
-    fragment.append(item);
-  });
-
-  outlineList.append(fragment);
-}
-
-/**
- * 给当前页的关键内容添加分段浮现动画，让节奏更清晰。
- */
-function runRevealAnimation(slide) {
-  const revealNodes = Array.from(slide.querySelectorAll(".reveal"));
-
-  revealNodes.forEach((node) => {
-    node.classList.remove("is-visible");
-  });
-
-  revealNodes.forEach((node, idx) => {
-    window.setTimeout(() => {
-      node.classList.add("is-visible");
-    }, 70 * idx);
-  });
+  if (!slideNodes.length) {
+    throw new Error("未找到任何幻灯片节点，请检查导入内容是否正确。");
+  }
 }
 
 /**
@@ -100,6 +87,45 @@ function runTitleAnimation(slide, slideIndex) {
 
   titleNode.classList.add("animate", preset);
   splitTextToSpans(titleNode, rawText, TITLE_CHAR_DELAY);
+}
+
+/**
+ * 给当前页的关键内容添加分段浮现动画，让节奏更清晰。
+ */
+function runRevealAnimation(slide) {
+  const revealNodes = Array.from(slide.querySelectorAll(".reveal"));
+
+  revealNodes.forEach((node) => {
+    node.classList.remove("is-visible");
+  });
+
+  revealNodes.forEach((node, idx) => {
+    window.setTimeout(() => {
+      node.classList.add("is-visible");
+    }, 70 * idx);
+  });
+}
+
+/**
+ * 根据 slide 元数据生成目录按钮，便于演讲时快速跳转。
+ */
+function buildOutline() {
+  const fragment = document.createDocumentFragment();
+
+  slideNodes.forEach((slide, index) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.textContent = slide.dataset.title || `第 ${index + 1} 页`;
+    button.addEventListener("click", () => goTo(index));
+
+    item.append(button);
+    fragment.append(item);
+  });
+
+  outlineList.innerHTML = "";
+  outlineList.append(fragment);
 }
 
 function updateOutlineCurrent() {
@@ -175,6 +201,10 @@ function stopAutoplay() {
 }
 
 function startAutoplay() {
+  if (state.autoplayTimer) {
+    window.clearInterval(state.autoplayTimer);
+  }
+
   state.autoplay = true;
   autoplayBtn.textContent = "自动播放：开";
 
@@ -206,13 +236,179 @@ function toggleFullscreen() {
   document.exitFullscreen?.();
 }
 
+function saveDeckToLocalStorage() {
+  if (!state.deckModel) {
+    return;
+  }
+
+  try {
+    localStorage.setItem(LOCAL_DECK_STORAGE_KEY, JSON.stringify(state.deckModel));
+  } catch (error) {
+    console.warn("Deck 本地保存失败：", error);
+  }
+}
+
+function loadDeckFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(LOCAL_DECK_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.slides) || !parsed.slides.length) {
+      return null;
+    }
+
+    return parsed;
+  } catch (error) {
+    console.warn("Deck 本地读取失败，使用默认内容：", error);
+    return null;
+  }
+}
+
+function applyDeckModel(nextDeckModel, options = {}) {
+  const { resetIndex = false } = options;
+
+  // 所有渲染统一走 Deck JSON，避免视图状态与数据源分离。
+  state.deckModel = renderDeckModel(nextDeckModel, {
+    stageElement: slidesStage,
+    deckKickerElement: deckKicker,
+    deckTitleElement: deckTitle,
+  });
+
+  syncSlideNodes();
+  prepareSlideTitles();
+  buildOutline();
+
+  if (resetIndex) {
+    state.currentIndex = 0;
+  } else {
+    state.currentIndex = Math.min(state.currentIndex, slideNodes.length - 1);
+  }
+
+  renderSlides();
+  saveDeckToLocalStorage();
+}
+
+function setMarkdownHint(message, type = "info") {
+  mdHint.textContent = message;
+  if (type === "info") {
+    delete mdHint.dataset.type;
+    return;
+  }
+
+  mdHint.dataset.type = type;
+}
+
+function openMarkdownEditor() {
+  if (!state.deckModel) {
+    return;
+  }
+
+  mdTextarea.value = deckToMarkdown(state.deckModel);
+  setMarkdownHint("语法提示：用 --- 分隔页面，用 ## 定义页面标题。", "info");
+
+  mdBackdrop.classList.add("is-visible");
+  mdPanel.classList.add("is-visible");
+  mdPanel.setAttribute("aria-hidden", "false");
+  state.isEditorOpen = true;
+
+  window.setTimeout(() => {
+    mdTextarea.focus();
+  }, 30);
+}
+
+function closeMarkdownEditor() {
+  mdBackdrop.classList.remove("is-visible");
+  mdPanel.classList.remove("is-visible");
+  mdPanel.setAttribute("aria-hidden", "true");
+  state.isEditorOpen = false;
+}
+
+function applyMarkdownContent(markdownText, sourceLabel = "编辑器") {
+  const parsedDeck = markdownToDeck(markdownText, state.deckModel?.meta);
+  applyDeckModel(parsedDeck, { resetIndex: true });
+  setMarkdownHint(`已应用 ${sourceLabel} 内容，共 ${parsedDeck.slides.length} 页。`, "success");
+}
+
+function onApplyMarkdown() {
+  try {
+    applyMarkdownContent(mdTextarea.value, "编辑器");
+    closeMarkdownEditor();
+  } catch (error) {
+    setMarkdownHint(`解析失败：${error.message}`, "error");
+  }
+}
+
+async function onImportMarkdownFile(event) {
+  const file = event.target.files?.[0];
+  if (!file) {
+    return;
+  }
+
+  try {
+    const markdownText = await file.text();
+    applyMarkdownContent(markdownText, `文件 ${file.name}`);
+    closeMarkdownEditor();
+  } catch (error) {
+    openMarkdownEditor();
+    setMarkdownHint(`导入失败：${error.message}`, "error");
+  } finally {
+    importInput.value = "";
+  }
+}
+
+function onExportMarkdown() {
+  if (!state.deckModel) {
+    return;
+  }
+
+  const markdown = deckToMarkdown(state.deckModel);
+  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+
+  const now = new Date();
+  const ts = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
+
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `ai-ppt-${ts}.md`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+
+  URL.revokeObjectURL(url);
+}
+
 function bindEvents() {
   prevBtn.addEventListener("click", prev);
   nextBtn.addEventListener("click", next);
   autoplayBtn.addEventListener("click", toggleAutoplay);
   fullscreenBtn.addEventListener("click", toggleFullscreen);
 
+  editorBtn.addEventListener("click", openMarkdownEditor);
+  importBtn.addEventListener("click", () => {
+    importInput.click();
+  });
+  exportBtn.addEventListener("click", onExportMarkdown);
+  importInput.addEventListener("change", onImportMarkdownFile);
+
+  mdApplyBtn.addEventListener("click", onApplyMarkdown);
+  mdCloseBtn.addEventListener("click", closeMarkdownEditor);
+  mdBackdrop.addEventListener("click", closeMarkdownEditor);
+
   document.addEventListener("keydown", (event) => {
+    if (state.isEditorOpen && event.key === "Escape") {
+      event.preventDefault();
+      closeMarkdownEditor();
+      return;
+    }
+
+    if (state.isEditorOpen) {
+      return;
+    }
+
     if (event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") {
       event.preventDefault();
       next();
@@ -249,19 +445,23 @@ function bindEvents() {
       return;
     }
 
+    if (event.key.toLowerCase() === "m") {
+      event.preventDefault();
+      openMarkdownEditor();
+      return;
+    }
+
     if (event.key.toLowerCase() === "f") {
       event.preventDefault();
       toggleFullscreen();
     }
   });
 
-  const stage = document.querySelector("#slidesStage");
-
-  stage.addEventListener("touchstart", (event) => {
+  slidesStage.addEventListener("touchstart", (event) => {
     state.touchStartX = event.changedTouches[0]?.clientX ?? 0;
   });
 
-  stage.addEventListener("touchend", (event) => {
+  slidesStage.addEventListener("touchend", (event) => {
     const touchEndX = event.changedTouches[0]?.clientX ?? 0;
     const diff = touchEndX - state.touchStartX;
 
@@ -286,10 +486,11 @@ function bindEvents() {
 }
 
 function init() {
-  prepareSlideTitles();
-  buildOutline();
+  const initialDeck = extractDeckModelFromDom(document);
+  const storedDeck = loadDeckFromLocalStorage();
+
+  applyDeckModel(storedDeck || initialDeck, { resetIndex: true });
   bindEvents();
-  renderSlides();
 }
 
 init();

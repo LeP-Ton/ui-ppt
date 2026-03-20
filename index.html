@@ -29,6 +29,9 @@
         <button id="prevBtn" class="btn">上一页</button>
         <button id="nextBtn" class="btn btn-primary">下一页</button>
         <button id="autoplayBtn" class="btn">自动播放：关</button>
+        <button id="editorBtn" class="btn">编辑 Markdown</button>
+        <button id="importBtn" class="btn">导入 Markdown</button>
+        <button id="exportBtn" class="btn">导出 Markdown</button>
       </div>
     </header>
 
@@ -214,6 +217,24 @@
     <section id="notePanel" class="note-panel" aria-live="polite" aria-label="演讲备注">
       <h3>演讲备注</h3>
       <p id="noteContent">按 N 键可切换显示。</p>
+    </section>
+
+    <input id="importInput" type="file" accept=".md,text/markdown" hidden />
+
+    <div id="mdBackdrop" class="md-backdrop" aria-hidden="true"></div>
+    <section id="mdPanel" class="md-panel" aria-label="Markdown 编辑器" aria-hidden="true">
+      <div class="md-panel-header">
+        <div>
+          <h3>Markdown 编辑器</h3>
+          <p>支持编辑、导入、导出；应用后会实时重建当前幻灯片。</p>
+        </div>
+        <div class="md-panel-actions">
+          <button id="mdCloseBtn" class="btn btn-ghost">关闭</button>
+          <button id="mdApplyBtn" class="btn btn-primary">应用并渲染</button>
+        </div>
+      </div>
+      <p id="mdHint" class="md-hint">语法提示：用 `---` 分隔页面，用 `##` 表示页面标题。</p>
+      <textarea id="mdTextarea" spellcheck="false" aria-label="Markdown 文本"></textarea>
     </section>
 
     <script type="module" src="./src/main.js"></script>
